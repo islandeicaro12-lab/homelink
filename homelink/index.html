@@ -93,6 +93,44 @@ window.claude={use:async n=>n!=='downloads'?null:{save:async({filename,data})=>{
 if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 navigator.storage?.persist?.().catch(()=>{});
 </script>
+<style>
+#gate{position:fixed;inset:0;z-index:50;background:var(--nv);color:#fff;overflow:auto;display:grid;place-items:center;padding:24px 16px}#gate form{width:min(400px,100%);display:grid;gap:14px}#gate img{width:240px;margin:0 auto 14px;display:block}#gate h1{text-align:center}#gate label{color:#d6e0f7}#gate input{background:#fff;color:#07173a;border-color:#fff}#gate .pw{position:relative}#gate .pw button{position:absolute;right:4px;bottom:3px;min-height:42px;border:0;background:none;color:#1450e0;font-size:14px;padding:0 10px}#gate .pw input{padding-right:84px}#gate .lnk{color:#cfdcfb}#gate .sec{background:none;color:#fff;border-color:#ffffff66}#gmsg{min-height:22px;color:#ffd0ca;font-size:15px;text-align:center}#gmsg.ok{color:#bff0d2}
+</style>
+<div id="gate" hidden><form id="gform" novalidate><img id="glogo" alt="HomeLink"><h1 id="gt">Entre na sua conta</h1>
+<label>E-mail<input id="gmail" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+<label class="pw">Senha<input id="gsen" type="password" autocomplete="current-password"><button type="button" id="gver">Mostrar</button></label>
+<p id="gmsg" role="alert"></p><button class="pri" id="gok">Entrar</button><button type="button" class="sec" id="gtroca">Criar minha conta</button><button type="button" class="lnk" id="gesq">Esqueci a senha</button><button type="button" class="lnk" id="gsem">Usar sem conta, só neste aparelho</button></form></div>
+<script src="firebase-app-compat.js"></script><script src="firebase-auth-compat.js"></script><script src="firebase-firestore-compat.js"></script>
+<script>
+/* nuvem: login e dados no Firebase. A chave abaixo identifica o projeto e e publica por natureza; quem protege os dados sao as regras do Firestore. */
+{
+const G=i=>document.getElementById(i),SEM='hl-sem-conta',get=k=>{try{return localStorage.getItem(k)}catch{return null}};
+const base=window.claude.use;let auth=null,fs=null,pend=0,novo=false,livre,fila=()=>window.HLSt?.();
+const sessao=new Promise(r=>livre=r);
+Object.assign(HL,{user:null,nuvem:false,txt:()=>!HL.nuvem?'Salvo neste aparelho':pend?'Salvo no aparelho, falta enviar':'Salvo na nuvem'});
+try{
+  firebase.initializeApp({apiKey:'AIzaSyDqQC8Gbgj6LoSPwk1Tx7nJ_tov6JxDpFE',authDomain:'homelink-orcamentos.firebaseapp.com',projectId:'homelink-orcamentos',storageBucket:'homelink-orcamentos.firebasestorage.app',messagingSenderId:'822692731464',appId:'1:822692731464:web:4eeb2a36cefc048739567d'});
+  auth=firebase.auth();auth.languageCode='pt-BR';fs=firebase.firestore();
+  const pronto=fs.enablePersistence({synchronizeTabs:true}).catch(()=>{});
+  auth.onAuthStateChanged(async u=>{if(u){await pronto;HL.user=u;HL.nuvem=true;G('gate').hidden=true;livre(u)}else if(HL.user)location.reload();else if(get(SEM))livre(null);else G('gate').hidden=false});
+}catch(e){livre(null)}
+const caixa={
+  doc(p){const d=fs.doc(p),faz=async op=>{pend++;let fim=false;op.then(()=>{},()=>{}).finally(()=>{fim=true;pend--;fila()});await Promise.race([op,new Promise(r=>setTimeout(r,navigator.onLine===false?300:6000))]);if(!fim)op.catch(()=>window.HLSt?.('Falha ao enviar para a nuvem'))};return{set:v=>faz(d.set(v)),delete:()=>faz(d.delete())}},
+  collection:p=>({onSnapshot:(f,e)=>fs.collection(p).onSnapshot(f,e)})};
+window.claude={use:async n=>{if(n==='db')return(await sessao)?caixa:null;if(n==='user'){const u=await sessao;return u?{id:async()=>u.uid}:null}return base(n)}};
+HL.entrar=()=>{try{localStorage.removeItem(SEM)}catch{}G('gate').hidden=false};
+HL.sair=async()=>{if(pend||HL.dirty?.())return false;const u=HL.user;HL.user=null;try{await auth.signOut();await fs.terminate();await fs.clearPersistence()}catch{}try{localStorage.removeItem('orcamentos-v1')}catch{}location.reload();return true};
+const ERR={'auth/invalid-email':'Confira o e-mail digitado.','auth/invalid-credential':'E-mail ou senha incorretos.','auth/invalid-login-credentials':'E-mail ou senha incorretos.','auth/wrong-password':'E-mail ou senha incorretos.','auth/user-not-found':'E-mail ou senha incorretos.','auth/email-already-in-use':'Esse e-mail já tem conta. Toque em "Já tenho conta".','auth/weak-password':'Use uma senha com pelo menos 8 caracteres.','auth/network-request-failed':'Sem internet. Conecte e tente de novo.','auth/too-many-requests':'Muitas tentativas. Espere alguns minutos.','auth/admin-restricted-operation':'A criação de novas contas está desativada.','auth/operation-not-allowed':'A criação de novas contas está desativada.'};
+const diz=(t,ok)=>{G('gmsg').textContent=t;G('gmsg').className=ok?'ok':''};
+G('gtroca').onclick=()=>{novo=!novo;G('gt').textContent=novo?'Crie sua conta':'Entre na sua conta';G('gok').textContent=novo?'Criar conta':'Entrar';G('gtroca').textContent=novo?'Já tenho conta':'Criar minha conta';G('gsen').autocomplete=novo?'new-password':'current-password';diz(novo?'Escolha uma senha com pelo menos 8 caracteres.':'',true)};
+G('gver').onclick=()=>{const p=G('gsen'),v=p.type==='password';p.type=v?'text':'password';G('gver').textContent=v?'Ocultar':'Mostrar'};
+G('gform').onsubmit=async e=>{e.preventDefault();const m=G('gmail').value.trim(),s=G('gsen').value;if(!m||!s){diz('Preencha e-mail e senha.');return}if(novo&&s.length<8){diz(ERR['auth/weak-password']);return}
+  G('gok').disabled=true;diz(novo?'Criando conta…':'Entrando…',true);const tarde=!!HL.aberto;try{await(novo?auth.createUserWithEmailAndPassword(m,s):auth.signInWithEmailAndPassword(m,s));G('gsen').value='';if(tarde)location.reload()}catch(x){diz(ERR[x.code]||'Não foi possível entrar. Tente de novo.')}G('gok').disabled=false};
+G('gesq').onclick=async()=>{const m=G('gmail').value.trim();if(!m){diz('Digite seu e-mail acima e toque de novo.');return}try{await auth.sendPasswordResetEmail(m);diz('Se esse e-mail tiver conta, você vai receber um link para trocar a senha.',true)}catch(x){diz(ERR[x.code]||'Não foi possível enviar. Tente de novo.')}};
+G('gsem').onclick=()=>{try{localStorage.setItem(SEM,'1')}catch{}G('gate').hidden=true;HL.aberto=true;livre(null)};
+sessao.then(u=>{if(!u)HL.aberto=true});
+}
+</script>
 <script>
 {
 const $=i=>document.getElementById(i),app=$('app');
@@ -135,6 +173,8 @@ let db=null,dl=null,base='',undo=null,tt,ed=null,stt='Carregando…';
 const dirty=new Set(),bizKeys=new Set(),chain={},tm={};
 const LS='orcamentos-v1';
 const cur=()=>S.qs[S.id];
+document.getElementById('glogo').src=LOGOW;
+window.HLSt=t=>{if(!dirty.size||t)status(t||HL.txt())};HL.dirty=()=>dirty.size;
 const status=t=>{stt=t;document.querySelectorAll('.st').forEach(e=>e.textContent=t)};
 
 /* salvar */
@@ -144,7 +184,7 @@ function write(id){
   chain[id]=(chain[id]||Promise.resolve()).then(async()=>{
     if(!dirty.has(id))return;dirty.delete(id);
     const v=id==='empresa'?S.biz:S.qs[id]||S.cs[id],ref=db.doc(base+'/'+id);
-    try{v?await ref.set(JSON.parse(JSON.stringify(v))):await ref.delete();local();if(!dirty.size)status('Salvo')}
+    try{v?await ref.set(JSON.parse(JSON.stringify(v))):await ref.delete();local();if(!dirty.size)status(HL.txt())}
     catch{dirty.add(id);local();status('Falha ao salvar, tentando de novo…');clearTimeout(tm[id]);tm[id]=setTimeout(()=>write(id),8000)}
   })}
 function toast(t,u){undo=u;const e=$('toast');e.firstElementChild.textContent=t;e.lastElementChild.hidden=!u;e.hidden=false;clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,7000)}
@@ -238,14 +278,17 @@ function vBiz(){const b=S.biz;navb('biz');
   $('top').innerHTML=`<div class="eh"><div class="w"><button class="ico" data-a="list" aria-label="Voltar">${ic('back')}</button><div><h1>Minha empresa</h1><small class="st">${h(stt)}</small></div></div></div>`;
   return`<div class="ed" style="max-width:680px"><div class="blk"><h2>Identificação</h2><div class="g">${fld('Nome da empresa ou profissional','b:nome',b.nome,{c:'full'})}${fld('CNPJ ou CPF','b:doc',b.doc)}${fld('Telefone','b:tel',b.tel,{t:'tel'})}${fld('E-mail','b:mail',b.mail,{c:'full',t:'email'})}${fld('Endereço','b:end',b.end,{c:'full'})}</div></div>
 <div class="blk"><h2>Marca</h2><label for="logo">Logo</label><div class="row" style="margin:6px 0 16px">${img(b.logo)?`<img alt="Logo atual" src="${b.logo}" style="max-width:140px;max-height:70px;background:#fff"><button class="lnk del" data-a="nologo">Remover</button>`:'<input type="file" id="logo" accept="image/*">'}</div><span style="font-size:14px;font-weight:500">Cor</span><div class="sw">${Object.entries(CORES).map(([c,n])=>`<button data-a="cor" data-c="${c}" aria-label="${n}" title="${n}" style="background:${c}"></button>`).join('')}<input type="color" id="b-cor2" data-b="cor2" value="${cor()}" aria-label="Outra cor"></div></div>
-<div class="blk"><h2>Condições padrão</h2><p class="mut" style="margin:-8px 0 12px">Entram preenchidas em cada novo orçamento.</p><div class="g">${fld('Condições de pagamento','b:pag',b.pag,{c:'full'})}${fld('Chave Pix','b:pix',b.pix,{c:'full'})}${fld('Garantia','b:gar',b.gar,{c:'full'})}${fld('Observação sobre o prazo','b:prazo',b.prazo,{c:'full'})}${fld('Mensagem de abertura','b:intro',b.intro??INTRO,{c:'full',a:1})}</div></div><div class="blk"><h2>Cópia de segurança</h2><p class="mut" style="margin:-8px 0 12px">Um arquivo com orçamentos, clientes, histórico e dados da empresa. Contém dados dos seus clientes: guarde em lugar seguro.</p><div class="row" style="flex-wrap:wrap">${dl?'<button data-a="bkp">Salvar cópia</button>':''}<label class="btn" for="rst" style="font-size:16px;font-weight:600;min-height:46px">Restaurar cópia</label><input type="file" id="rst" accept=".json,application/json" style="position:absolute;opacity:0;width:1px;min-height:1px;height:1px;padding:0"></div></div></div>`}
+<div class="blk"><h2>Condições padrão</h2><p class="mut" style="margin:-8px 0 12px">Entram preenchidas em cada novo orçamento.</p><div class="g">${fld('Condições de pagamento','b:pag',b.pag,{c:'full'})}${fld('Chave Pix','b:pix',b.pix,{c:'full'})}${fld('Garantia','b:gar',b.gar,{c:'full'})}${fld('Observação sobre o prazo','b:prazo',b.prazo,{c:'full'})}${fld('Mensagem de abertura','b:intro',b.intro??INTRO,{c:'full',a:1})}</div></div><div class="blk"><h2>Conta</h2>${HL.nuvem?`<p style="overflow-wrap:anywhere">${h(HL.user?.email)}</p><p class="mut" style="margin-bottom:12px">Seus dados ficam na nuvem e aparecem em todo aparelho em que você entrar.</p><button data-a="sair">Sair da conta</button>`:`<p class="mut" style="margin-bottom:12px">Sem conta, os dados ficam só neste aparelho. Ao entrar, o que já está aqui vai para a nuvem.</p><button class="pri" data-a="entrar">Entrar ou criar conta</button>`}</div><div class="blk"><h2>Cópia de segurança</h2><p class="mut" style="margin:-8px 0 12px">Um arquivo com orçamentos, clientes, histórico e dados da empresa. Contém dados dos seus clientes: guarde em lugar seguro.</p><div class="row" style="flex-wrap:wrap">${dl?'<button data-a="bkp">Salvar cópia</button>':''}<label class="btn" for="rst" style="font-size:16px;font-weight:600;min-height:46px">Restaurar cópia</label><input type="file" id="rst" accept=".json,application/json" style="position:absolute;opacity:0;width:1px;min-height:1px;height:1px;padding:0"></div></div></div>`}
 
 function render(){if(!S.biz.lv){S.biz.lv=2;S.biz.logo=LOGO;S.biz.nome||='HomeLink Automação e Tecnologia'}for(const q of Object.values(S.qs))for(const k of KS)q[k]??=[];if(!STEP.some(s=>s[0]===S.tab))S.tab='cli';if(S.view==='edit'&&!cur())S.view='list';for(const c of Object.values(S.cs))c.hist??=[];if(S.view==='cli'&&!S.cs[S.cid])S.view='clis';brand();
   app.className='w'+(S.view==='list'||S.view==='clis'?' over':'');app.innerHTML=S.view==='edit'?vEdit():S.view==='biz'?vBiz():S.view==='clis'?vClis():S.view==='cli'?vCli():vList();if(S.view==='edit'){hist();recalc()}}
 function recalc(){const q=cur();$('tot').textContent=brl(calc(q).t);$('sheet').innerHTML=sheet();$('eht').textContent=q.cli||'Novo orçamento';if($('luc'))$('luc').innerHTML=lucro(q)}
 const known={serv:new Map,mat:new Map,equip:new Map},clis=new Map,opts=m=>[...m.keys()].map(d=>`<option value="${h(d)}">`).join('');
 function hist(){const a=Object.entries(S.qs).sort((x,y)=>x[1].at-y[1].at);clis.clear();for(const[id,q]of a)if(q.cli&&id!==S.id)clis.set(q.cli,q);for(const c of Object.values(S.cs))if(c.nome)clis.set(c.nome,c);$('dl-c').innerHTML=opts(clis);for(const k of KS){known[k].clear();for(const[,q]of a)for(const i of q[k]||[])if(i.d&&num(i.p))known[k].set(i.d,{...i});$('dl-'+k).innerHTML=opts(known[k])}}
-const go=(v,id=null,t='cli')=>{S.view=v;S.id=id;S.tab=t;render();scrollTo(0,0)};
+const vazio=(o,ks)=>ks.every(k=>!String(o[k]||'').trim());
+const limpa=v=>{const c=S.cs[S.cid],q=cur();if(S.view==='cli'&&v!=='cli'&&c&&!c.hist.length&&vazio(c,['nome','tel','doc','mail','end','obs'])){delete S.cs[S.cid];touch(S.cid)}
+  if(S.view==='edit'&&v!=='edit'&&q&&!KS.some(k=>q[k].length)&&vazio(q,['cli','tel','doc','mail','end','tit','esc','exc','obs'])){delete S.qs[S.id];touch(S.id)}};
+const go=(v,id=null,t='cli')=>{limpa(v);S.view=v;S.id=id;S.tab=t;render();scrollTo(0,0)};
 const start=(q,t)=>{const id='q'+uid();S.qs[id]=q;touch(id);go('edit',id,t)};
 
 /* item */
@@ -330,6 +373,8 @@ const act={
     catch(e){say(e?.code==='declined'?'Envio cancelado.':e?.code==='host_unavailable'?'Este aplicativo não salva arquivos. Abra esta página no navegador para baixar o PDF.':'Não foi possível gerar o PDF. Tente de novo ou copie o texto.')}},
   async copy(){try{await navigator.clipboard.writeText(text());say('Texto copiado.')}catch{say('Não foi possível copiar aqui. Use o botão do WhatsApp.')}},
   sent(){if(cur().st==='Rascunho'){cur().st='Enviado';touch(S.id)}$('dlg').close();render();toast('Status: '+cur().st)},
+  entrar(){HL.entrar()},
+  async sair(e){if(!e.dataset.ok){e.dataset.ok=1;e.textContent='Toque de novo para sair';return}if(!await HL.sair())toast('Ainda há dados para enviar. Conecte à internet antes de sair.')},
   async bkp(){try{await dl.save({filename:'HomeLink copia '+iso(new Date())+'.json',data:JSON.stringify({app:'homelink-orcamentos',v:1,em:iso(new Date()),qs:S.qs,cs:S.cs,biz:S.biz})});toast('Cópia salva')}catch(e){toast(e?.code==='declined'?'Cópia cancelada':'Não foi possível salvar a cópia')}},
   nologo(){S.biz.logo='';bizKeys.add('logo');touch('empresa');render()}
 };
@@ -377,7 +422,7 @@ async function boot(keep){
     if(!s.metadata?.fromCache)for(const k in S.cs)if(!seen.has(k)&&!dirty.has(k)&&!(S.view==='cli'&&S.cid===k))delete S.cs[k];
     db=d;local();
     const was=S.ready;if(!was)open();else if(!app.contains(document.activeElement)&&!document.querySelector('dialog[open]'))render();
-    if(first){first=false;dirty.size?[...dirty].forEach(write):status('Salvo')}
+    if(first){first=false;dirty.size?[...dirty].forEach(write):status(HL.txt())}
   },()=>{clearTimeout(slow);db=null;open();status('Salvo neste aparelho')})}
 const hot=window.claude?.hot;
 hot?.snapshot?.(()=>({view:S.view,id:S.id,tab:S.tab,f:S.f,st:S.st,q:cur()||null,cid:S.cid,ct:S.ct,from:S.from,c:S.cs[S.cid]||null,biz:S.biz,dirty:[...dirty]}));
